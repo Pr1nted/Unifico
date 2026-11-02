@@ -84,6 +84,8 @@ Verdict supportFor(Game g, const std::string& platformTag);
 std::string caveat(Game g);
 /** What this computer lacks for this version ("Java", "Python 3.11 or newer"), or empty. */
 std::string needs(Game g, const Version& v);
+/** Look for Java and Python again (they are looked for once otherwise). */
+void recheckTools();
 /** Why this version cannot be installed here even though the game can; a template, or empty. */
 std::string unavailableReason(Game g, const Version& v);
 

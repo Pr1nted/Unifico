@@ -16,6 +16,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <ctime>
 
 namespace uach {
 namespace {
@@ -43,11 +44,14 @@ void absorb(const std::string& token, const std::string& wantSub, std::map<std::
 }
 
 std::string pendingPath() { return upaths::home() + "/achievements-pending.json"; }
+std::string playPath() { return upaths::home() + "/achievements-play.json"; }
+std::map<std::string, long long> g_retryAt;   // achievement -> when the service said to ask again
 }  // namespace
 
 bool keysBaked() { return !odach::grantPublicKeys().empty(); }
 
 namespace {
+void claimAll(const std::vector<std::string>& extra);
 // Grants the service last returned, kept so a local-only pass (a file changed
 // on disk) does not drop them until the next network pass.
 std::vector<std::string> g_remote;
@@ -131,9 +135,17 @@ void run(const std::vector<std::string>& dataDirs, bool network) {
         g_progress = progress;
         g_earned = earned;
         g_status = network ? status : (tok.empty() || !keysBaked() ? status : g_remoteStatus);
+        // Whatever any version earned and the account does not hold yet. Each
+        // version keeps its own progress and an old one may never run again, so
+        // waiting for the game to ask could mean waiting for ever. The service
+        // decides either way, and asking twice costs nothing.
+        std::vector<std::string> unclaimed;
+        if (network && fetched)
+            for (auto& [id, when] : earned) if (!held.count(id) && findDef(id)) unclaimed.push_back(id);
         ulog::info(std::string("achievements: ") + (network ? "service and files" : "files") + ", " +
                    std::to_string(held.size()) + " confirmed");
         g_running = false;
+        if (!unclaimed.empty()) claimAll(unclaimed);
         return true;
     });
 }
@@ -186,6 +198,8 @@ std::vector<AchView> view() {
         v.earned = v.granted || g_earned.count(v.def->id);
         auto pr = g_progress.find(v.def->stat);
         v.progress = pr == g_progress.end() ? 0 : pr->second;
+        auto ra = g_retryAt.find(v.def->id);
+        if (ra != g_retryAt.end() && !v.granted) v.retryAt = ra->second;
         out.push_back(v);
     }
     return out;
@@ -206,33 +220,62 @@ void claim(const std::string& id) {
     retryPending();
 }
 
-void retryPending() {
+namespace {
+/**
+ * Claim, on a worker. A ticket is kept between runs: it is the service's clock
+ * for how long a sitting lasted, and a fresh one for every claim would mean an
+ * achievement about a long sitting could never be confirmed from here.
+ */
+void claimAll(const std::vector<std::string>& extra) {
     const std::string tok = Account::get().token();
     if (tok.empty()) return;
-    ujobs::run("claim", [tok](Job&) {
+    ujobs::run("claim", [tok, extra](Job&) {
         json p = ujson::load(pendingPath());
-        if (!p.contains("pending") || !p["pending"].is_array() || p["pending"].empty()) return true;
-        const std::string iss = Account::get().issuer();
-        uhttp::Response s = uhttp::postJson(iss + "/achievements/session",
-                                            json{{"seal", "0"}, {"build", std::string("unifico-") + UNIFICO_VERSION}}.dump(), tok);
-        const std::string play = ujson::str(ujson::parse(s.body), "play");
-        if (play.empty()) return false;
-        json claims = json::array();
-        for (auto& x : p["pending"]) if (x.is_string()) claims.push_back({{"ach", x}, {"ev", "{\"source\":\"unifico\"}"}});
-        uhttp::Response r = uhttp::postJson(iss + "/achievements/claim", json{{"play", play}, {"claims", claims}}.dump(), tok);
-        json d = ujson::parse(r.body);
-        if (!r.ok() || !d.contains("decisions")) return false;
-        json still = json::array();
-        for (auto& dec : d["decisions"]) {
-            const std::string ach = ujson::str(dec, "ach");
-            if (dec.contains("token")) continue;                         // granted
-            if (ujson::str(dec, "refused") == "unknown") continue;       // never will be
-            still.push_back(ach);
+        if (!p.contains("pending") || !p["pending"].is_array()) p["pending"] = json::array();
+        std::set<std::string> own, all(extra.begin(), extra.end());
+        for (auto& x : p["pending"]) if (x.is_string()) { own.insert(x.get<std::string>()); all.insert(x.get<std::string>()); }
+        if (all.empty()) return true;
+        const std::string iss = Account::get().issuer(), sub = Account::get().accountId();
+        const long long now = (long long)std::time(nullptr);
+        json t = ujson::load(playPath());
+        std::string play = ujson::str(t, "account") == sub && now - (long long)ujson::num(t, "at") < 30 * 3600 ? ujson::str(t, "play") : std::string();
+        if (play.empty()) {
+            uhttp::Response s = uhttp::postJson(iss + "/achievements/session",
+                                                json{{"seal", "0"}, {"build", std::string("unifico-") + UNIFICO_VERSION}}.dump(), tok);
+            play = ujson::str(ujson::parse(s.body), "play");
+            if (play.empty()) return false;
+            ujson::save(playPath(), json{{"account", sub}, {"at", now}, {"play", play}});
         }
-        p["pending"] = still;
+        std::vector<std::string> ids(all.begin(), all.end());
+        std::set<std::string> still = own;
+        bool granted = false;
+        for (size_t at = 0; at < ids.size(); at += 24) {   // the service's limit per request
+            json claims = json::array();
+            for (size_t i = at; i < ids.size() && i < at + 24; ++i) claims.push_back({{"ach", ids[i]}, {"ev", "{\"source\":\"unifico\"}"}});
+            uhttp::Response r = uhttp::postJson(iss + "/achievements/claim", json{{"play", play}, {"claims", claims}}.dump(), tok);
+            json d = ujson::parse(r.body);
+            if (r.status == 401) { ufs::removeAll(playPath()); return false; }   // the next pass starts a new one
+            if (!r.ok() || !d.contains("decisions")) return false;
+            std::lock_guard<std::mutex> l(g_mutex);
+            for (auto& dec : d["decisions"]) {
+                const std::string ach = ujson::str(dec, "ach");
+                if (dec.contains("token")) { still.erase(ach); g_retryAt.erase(ach); granted = true; continue; }
+                if (ujson::str(dec, "refused") == "unknown") { still.erase(ach); continue; }   // never will be
+                const double wait = ujson::num(dec, "retryAfter");
+                if (wait > 0) g_retryAt[ach] = now + (long long)wait;
+            }
+        }
+        json out = json::array();
+        for (auto& x : still) out.push_back(x);
+        p["pending"] = out;
         ujson::save(pendingPath(), p);
-        g_again = true; g_againNet = true;   // the new grant shows on the next frame
+        // Only a grant asks for another pass; anything still waiting asks again
+        // on the normal schedule, not every frame.
+        if (granted) { g_again = true; g_againNet = true; }
         return true;
     });
 }
+}  // namespace
+
+void retryPending() { claimAll({}); }
 }  // namespace uach

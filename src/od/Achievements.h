@@ -20,6 +20,7 @@ struct AchView {
     long long when = 0;
     bool earned = false;     // the game saw it; not yet confirmed
     double progress = 0;     // best counter value across installations
+    long long retryAt = 0;   // earned, unconfirmed: when the service said to ask again
 };
 
 namespace uach {

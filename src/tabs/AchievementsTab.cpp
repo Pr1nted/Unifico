@@ -129,6 +129,10 @@ void drawAchievements(App& a, Rectangle r) {
             utext::draw(nums, gx + cw - bw - 20 - utext::measure(nums, 12).x, gy + ch - 21, 12, theme::faint);
         } else if (!v.granted && v.earned) {
             const char* w8 = T("Waiting for confirmation");
+            // Most waits are the service's plausibility clock, and hours long.
+            const long long left = v.retryAt - (long long)std::time(nullptr);
+            if (left > 90 * 60) w8 = TextFormat(T("Confirms in about %d hours"), (int)((left + 1800) / 3600));
+            else if (left > 90) w8 = TextFormat(T("Confirms in about %d minutes"), (int)((left + 30) / 60));
             utext::draw(w8, gx + cw - utext::measure(w8, 12).x - 12, gy + ch - 20, 12, theme::goldDim);
         }
         if (v.granted && v.when) {

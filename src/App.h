@@ -29,6 +29,7 @@ struct App {
     Tab tab = Tab::Play;
     Shelf shelf = Shelf::OpenDoctrines;
     bool morePanelOpen = false;
+    float pageTop = 0, pageBottom = 0;   // the visible part of the page being drawn
     std::string otherTag;          // the version of the other game running
     float moreGamesAlpha = 0;      // the button that appears over the empty end of the games list
     float time = 0;
@@ -107,6 +108,8 @@ struct Sanction;
 /** Bans, timeouts and restrictions as cards (AdminTab.cpp; the Account page uses it too). */
 void drawSanctionHistory(const std::vector<Sanction>& list, float x, float& y, float w);
 void drawOtherGame(App& a, Rectangle r);
+/** Choose About (0) or Versions (1) on a game's page; for the screenshot run. */
+void otherGamePage(Shelf s, int section);
 void drawConsole(App& a, Rectangle r);
 
 /** The version picker every per-installation page shares. Returns false if nothing is installed. */

@@ -9,6 +9,7 @@
 #include "od/Installs.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstring>
 #include <ctime>
@@ -41,7 +42,11 @@ std::string cachePath(Game g) { return upaths::cacheDir() + "/other-" + key(g) +
 std::string markerPath(Game g) { return dir(g) + "/data-in-use.json"; }
 std::string selectedPath(Game g) { return dir(g) + "/selected.txt"; }
 
-std::string java() {
+// Whether Java or a usable Python exists is asked by a page drawing every row,
+// every frame, and on a Mac the asking starts a process: that took a page to 2
+// fps. So it is asked once, and again only when somebody presses Refresh.
+std::atomic<int> g_toolsEpoch{0};
+std::string javaUncached() {
     if (const char* jh = std::getenv("JAVA_HOME")) {
         fs::path p = fs::path(jh) / "bin" / "java";
         std::error_code ec;
@@ -54,6 +59,14 @@ std::string java() {
 #endif
     return uproc::which("java");
 }
+std::string java() {
+    static std::mutex m;
+    static int epoch = -1;
+    static std::string value;
+    std::lock_guard<std::mutex> l(m);
+    if (epoch != g_toolsEpoch.load()) { value = javaUncached(); epoch = g_toolsEpoch.load(); }
+    return value;
+}
 
 /**
  * A Python GD5's pinned packages can install on: numpy 2.4 needs 3.11, and the
@@ -62,7 +75,7 @@ std::string java() {
  * builds are made with 3.13, so that is asked for first.
  */
 struct Py { std::string exe; std::vector<std::string> pre; };
-Py python() {
+Py pythonUncached() {
 #if defined(_WIN32)
     const std::string py = uproc::which("py");
     if (!py.empty())
@@ -80,6 +93,15 @@ Py python() {
     if (!p.empty() && uproc::runQuiet(p, {"-c", "import sys;sys.exit(0 if sys.version_info>=(3,11) else 1)"}) == 0) return {p, {}};
     return {};
 #endif
+}
+
+Py python() {
+    static std::mutex m;
+    static int epoch = -1;
+    static Py value;
+    std::lock_guard<std::mutex> l(m);
+    if (epoch != g_toolsEpoch.load()) { value = pythonUncached(); epoch = g_toolsEpoch.load(); }
+    return value;
 }
 
 std::string envPython(const std::string& envDir) {
@@ -889,6 +911,8 @@ std::unique_ptr<uproc::Child> launch(Game g, std::string* error) {
     if (g == Game::Gd5) ujson::save(markerPath(g), json{{"tag", tag}, {"pid", c->pid()}});
     return c;
 }
+
+void recheckTools() { ++g_toolsEpoch; }
 
 void finished(Game g) { if (g == Game::Gd5) carryOut(g); }
 

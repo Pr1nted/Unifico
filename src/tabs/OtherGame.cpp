@@ -134,6 +134,7 @@ struct Page {
     int section = 0;        // 0 overview, 1 versions
     int channel = 0;        // 0 all, 1 releases, 2 patches or source, 3 installed
     std::string query, expanded, installing;
+    std::string sel;        // uother::selected reads the disk: kept, not asked per frame
     ui::Scroll scroll;
 };
 Page g_pages[3];
@@ -142,6 +143,7 @@ void reload(Page& p, uother::Game g) {
     p.versions = uother::versions(g);
     p.facts = uother::facts(g);
     p.have = uother::installedVersions(g);
+    p.sel = uother::selected(g);
     p.loaded = true;
     p.shotsLoaded = false;
 }
@@ -300,7 +302,7 @@ void versionsSection(App& a, Page& p, uother::Game g, float x, float& y, float w
         for (auto& v : rows) known = known || v.tag == i.tag;
         if (!known) { uother::Version v; v.tag = i.tag; v.date = i.date; v.channel = "release"; v.origin = i.origin; rows.push_back(v); }
     }
-    const std::string sel = uother::selected(g);
+    const std::string& sel = p.sel;
     const bool running = a.other && a.otherName == uother::name(g);
     const bool busy = p.install && !p.install->done;
     int shown = 0;
@@ -313,6 +315,8 @@ void versionsSection(App& a, Page& p, uother::Game g, float x, float& y, float w
         if (!ui::matches(v.tag + " " + v.date + " " + v.notes, p.query)) continue;
         ++shown;
         const bool open = p.expanded == v.tag;
+        // Most of a long list is off screen, and scrolled-away rows cost nothing.
+        if (!open && (y + 66 < a.pageTop || y > a.pageBottom)) { y += 66 + 8; continue; }
         // Measured first so the card fits its notes.
         const std::string needs = have ? std::string() : uother::needs(g, v);
         const std::string origin = have && !v.origin.empty() ? v.origin : (have ? ins->origin : v.origin);
@@ -342,10 +346,10 @@ void versionsSection(App& a, Page& p, uother::Game g, float x, float& y, float w
             const std::string tag = v.tag;
             if (btn(T("Remove"), ui::Style::Ghost, running)) {
                 a.confirm(TextFormat(T("Remove %s?"), tag.c_str()), T("Only this version is removed. Your saves stay in the shared folder for the others."), T("Remove"),
-                          [&p, g, tag, &a] { std::string e; if (!uother::uninstall(g, tag, &e)) a.toast(T(e.c_str()), true); p.have = uother::installedVersions(g); measure(p, g); }, true);
+                          [&p, g, tag, &a] { std::string e; if (!uother::uninstall(g, tag, &e)) a.toast(T(e.c_str()), true); p.have = uother::installedVersions(g); p.sel = uother::selected(g); measure(p, g); }, true);
             }
             if (sel == v.tag) { const char* l = T("Selected"); bx -= utext::measure(l, 14).x; utext::draw(l, bx, y + 24, 14, theme::gold); bx -= 10; }
-            else if (btn(T("Use this one"), ui::Style::Secondary, running)) uother::select(g, v.tag);
+            else if (btn(T("Use this one"), ui::Style::Secondary, running)) { uother::select(g, v.tag); p.sel = v.tag; }
         } else {
             const std::string why = uother::unavailableReason(g, v);
             if (!why.empty()) {
@@ -371,6 +375,12 @@ void versionsSection(App& a, Page& p, uother::Game g, float x, float& y, float w
 }
 }  // namespace
 
+void otherGamePage(Shelf s, int section) {
+    if (s == Shelf::Unciv) g_pages[0].section = section;
+    if (s == Shelf::Gd5) g_pages[1].section = section;
+    if (s == Shelf::Gd4) g_pages[2].section = section;
+}
+
 void drawOtherGame(App& a, Rectangle r) {
     if (a.shelf == Shelf::TempleOS) { templePage(a, r); return; }
     const uother::Game g = a.shelf == Shelf::Unciv ? uother::Game::Unciv : a.shelf == Shelf::Gd5 ? uother::Game::Gd5 : uother::Game::Gd4;
@@ -386,9 +396,12 @@ void drawOtherGame(App& a, Rectangle r) {
         else a.toast(T(p.install->status().c_str()), true);
         p.install.reset();
         p.have = uother::installedVersions(g);
+        p.sel = uother::selected(g);
         measure(p, g);
     }
 
+    a.pageTop = r.y;
+    a.pageBottom = r.y + r.height;
     ui::beginScroll(r, p.scroll);
     const float x = r.x + 40, w = std::min(1000.0f, r.width - 80);
     float y = r.y + 28 - p.scroll.y;
@@ -410,7 +423,7 @@ void drawOtherGame(App& a, Rectangle r) {
     float yy = y + 92;
     const Verdict sv = uother::support(g);
     const bool on = a.other && a.otherName == uother::name(g);
-    const std::string sel = uother::selected(g);
+    const std::string& sel = p.sel;
     if (!sv.ok) {
         // Shown, explained, and not startable: there is no build of it here.
         ui::icon(Icon::Lock, hx + 10, yy + 12, 18, theme::danger);
@@ -430,7 +443,7 @@ void drawOtherGame(App& a, Rectangle r) {
             if (p.have[i].tag == sel) idx = (int)i;
         }
         const int n = ui::dropdown({hx + 172, yy + 4, 200, 38}, labels, idx, 6200 + (int)g);
-        if (n != idx && n >= 0 && n < (int)p.have.size()) uother::select(g, p.have[n].tag);
+        if (n != idx && n >= 0 && n < (int)p.have.size()) { uother::select(g, p.have[n].tag); p.sel = p.have[n].tag; }
     } else {
         // Nothing installed: the one button offers the newest it can get.
         const uother::Version* best = nullptr;
@@ -501,7 +514,7 @@ void drawOtherGame(App& a, Rectangle r) {
         float cx = x;
         chip(T("About"), p.section == 0, cx, y, [&] { p.section = 0; p.scroll.target = 0; });
         chip(TextFormat(T("Versions (%d)"), (int)p.versions.size()), p.section == 1, cx, y, [&] { p.section = 1; });
-        if (ui::button({x + w - 110, y, 110, 30}, T("Refresh"), ui::Style::Ghost, p.refresh != nullptr)) p.refresh = uother::refresh(g, true);
+        if (ui::button({x + w - 110, y, 110, 30}, T("Refresh"), ui::Style::Ghost, p.refresh != nullptr)) { uother::recheckTools(); p.refresh = uother::refresh(g, true); }
         y += 46;
     }
     if (p.section == 0) overview(a, p, g, tx, x, y, w);

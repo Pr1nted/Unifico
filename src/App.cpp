@@ -644,7 +644,8 @@ void App::frame() {
         for (int b = MOUSE_BUTTON_LEFT; b <= MOUSE_BUTTON_MIDDLE && !input; ++b) input = IsMouseButtonDown(b);
         for (int k = KEY_SPACE; k <= KEY_KB_MENU && !input; ++k) input = IsKeyDown(k);
         if (input) lastInput = GetTime();
-        SetTargetFPS(IsWindowMinimized() ? 2 : !IsWindowFocused() ? 10 : GetTime() - lastInput < 3 ? 60 : 20);
+        SetTargetFPS(!shotDir.empty() ? 1000   // measuring what a page costs, not the cap
+                     : IsWindowMinimized() ? 2 : !IsWindowFocused() ? 10 : GetTime() - lastInput < 3 ? 60 : 20);
     }
 
     // ── SIZE ──
@@ -754,14 +755,20 @@ void App::screenshotStep() {
         {Tab::Admin, Shelf::OpenDoctrines, "admin"}, {Tab::Settings, Shelf::OpenDoctrines, "settings"},
         {Tab::Tools, Shelf::OpenDoctrines, "tools"}, {Tab::Play, Shelf::TempleOS, "templeos"},
         {Tab::Play, Shelf::Unciv, "unciv"}, {Tab::Play, Shelf::Gd5, "gd5"}, {Tab::Play, Shelf::Gd4, "gd4"},
+        {Tab::Play, Shelf::Unciv, "unciv-versions"}, {Tab::Play, Shelf::Gd5, "gd5-versions"}, {Tab::Play, Shelf::Gd4, "gd4-versions"},
         {Tab::Play, Shelf::OpenDoctrines, "more-games"},
     };
     static int page = -1;
     static double at = 0;
     if (page < 0 || std::string(pages[page].name) != "more-games") modal = nullptr;
     Settings::get().enabledGames = {"unciv", "gd5", "gd4"};
+    static int frames = 0;
+    ++frames;
     if (page < 0 || GetTime() - at > 2.5) {
         if (page >= 0) {
+            // How heavy each page is: a page that cannot hold the frame rate shows here.
+            ulog::info(std::string("shot ") + pages[page].name + ": " + std::to_string((int)(frames / (GetTime() - at))) + " fps");
+            frames = 0;
             Image im = LoadImageFromScreen();
             ExportImage(im, (shotDir + "/" + pages[page].name + ".png").c_str());
             UnloadImage(im);
@@ -771,6 +778,7 @@ void App::screenshotStep() {
         tab = pages[page].t;
         shelf = pages[page].s;
         if (std::string(pages[page].name) == "more-games") openMoreGames(*this);
+        otherGamePage(pages[page].s, std::string(pages[page].name).find("-versions") != std::string::npos ? 1 : 0);
         at = GetTime();
     }
 }

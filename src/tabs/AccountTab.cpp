@@ -216,17 +216,13 @@ void drawAccount(App& a, Rectangle r) {
                 if (ui::button({x, y + 30, 140, 34}, T("Try again"), ui::Style::Ghost)) acc.bootstrap();
                 y += 70;
             }
-            // Every way the game signs in. Providers that can only be ADDED to
-            // an existing account (the service says which) are shown, labelled,
-            // and disabled until there is an account to add them to -- the
-            // same rule as the game's own screen.
+            // Every way the game signs in. Some providers cannot CREATE an account
+            // (the service says which), but all of them sign in to one that has
+            // them linked. So all are offered and labelled; somebody with no
+            // account gets the service's own explanation back from the browser.
             for (auto& p : ps) {
-                if (p.canCreate) {
-                    if (ui::button({x, y, 340, 44}, TextFormat(T("Continue with %s"), p.label.c_str()), ui::Style::Secondary)) acc.beginSignIn(p.id);
-                } else {
-                    ui::button({x, y, 340, 44}, TextFormat(T("Continue with %s"), p.label.c_str()), ui::Style::Secondary, true);
-                    utext::draw(T("Link it once you are signed in another way."), x + 356, y + 14, 14, theme::faint);
-                }
+                if (ui::button({x, y, 340, 44}, TextFormat(T("Continue with %s"), p.label.c_str()), ui::Style::Secondary)) acc.beginSignIn(p.id);
+                if (!p.canCreate) utext::draw(T("Existing accounts only"), x + 356, y + 14, 14, theme::faint);
                 y += 54;
             }
             if (!acc.message().empty()) { utext::draw(acc.message(), x, y + 6, 15, theme::danger); y += 30; }
