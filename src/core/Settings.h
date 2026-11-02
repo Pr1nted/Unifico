@@ -3,6 +3,7 @@
 #include "core/Json.h"
 #include <map>
 #include <string>
+#include <vector>
 
 struct LaunchOptions {
     std::string args;            // extra command-line arguments, shell-split
@@ -19,7 +20,9 @@ struct Settings {
     bool keepLogs = true;
     std::string selectedVersion;           // tag, e.g. "v1.2.2a"; empty = newest
     bool showPrereleases = true;           // every Open Doctrines release is a pre-release today
-    bool otherGamesUnlocked = false;       // the hidden shelf: Unciv, Greater Diplomacy
+    std::vector<std::string> enabledGames; // other games shown in the list: "unciv", "gd5", "gd4"
+    bool gameEnabled(const std::string& key) const;
+    void setGameEnabled(const std::string& key, bool on);
     bool autoUpdateLauncher = true;
     // Analytics: "" = never asked, "yes", "no". Nothing is sent unless "yes".
     std::string analyticsConsent;

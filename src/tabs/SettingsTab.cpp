@@ -236,18 +236,7 @@ void drawSettings(App& a, Rectangle r) {
     // ---- about ----
     section(x, y, w, T("About"));
     {
-        Rectangle ver{x, y, 360, 26};
         utext::draw(TextFormat(T("Unifico %s for %s"), UNIFICO_VERSION, upaths::platformTag().c_str()), x, y, 16, theme::ink);
-        // Seven clicks on the version, and the shelf of other games appears.
-        if (ui::clicked(ver) && !s.otherGamesUnlocked) {
-            if (++a.versionClicks >= 7) {
-                s.otherGamesUnlocked = true;
-                s.save();
-                a.toast(T("Other games unlocked: look in the list on the left."));
-            } else if (a.versionClicks >= 3) {
-                a.toast(TextFormat(T("%d more..."), 7 - a.versionClicks));
-            }
-        }
         y += 30;
         utext::drawWrapped(T("The launcher for Open Doctrines. Released under the same licence as the game. Map translation by open-dragoman."),
                            {x, y, w, 40}, 14, theme::faint);
@@ -267,9 +256,6 @@ void drawSettings(App& a, Rectangle r) {
             Icon heart = Icon::Heart;
             if (ui::button({x + 420, y, 230, 34}, T("Support on Ko-fi"), ui::Style::Ghost, false, &heart))
                 uproc::openUrl("https://ko-fi.com/pr1nted");
-        }
-        if (s.otherGamesUnlocked && ui::button({x + 210, y, 200, 34}, T("Hide other games"), ui::Style::Ghost)) {
-            s.otherGamesUnlocked = false; s.save(); a.versionClicks = 0;
         }
         y += 52;
     }

@@ -28,6 +28,9 @@ struct App {
     // ---- navigation ----
     Tab tab = Tab::Play;
     Shelf shelf = Shelf::OpenDoctrines;
+    bool morePanelOpen = false;
+    std::string otherTag;          // the version of the other game running
+    float moreGamesAlpha = 0;      // the button that appears over the empty end of the games list
     float time = 0;
     int hero = 0;
     double heroAt = 0;
@@ -80,7 +83,6 @@ struct App {
     bool updateKnown = false;
 
     // ---- the hidden shelf ----
-    int versionClicks = 0;
 
     // ---- --screenshots ----
     std::string shotDir;

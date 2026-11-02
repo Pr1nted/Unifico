@@ -321,8 +321,20 @@ void App::pollRunning() {
     if (other) {
         for (auto& l : other->linesSince(otherFrom)) console.push_back("[" + otherName + "] " + l);
         if (!other->running()) {
-            const std::string key = otherName == "Unciv" ? "unciv" : otherName == "TempleOS" ? "templeos" : "gd5";
-            uplay::add(key, GetTime() - otherStartedAt);
+            const std::string key = otherName == "Unciv" ? "unciv" : otherName == "TempleOS" ? "templeos" : otherName == "Greater Diplomacy 4" ? "gd4" : "gd5";
+            const double ran = GetTime() - otherStartedAt;
+            uplay::add(key, ran);
+            if (!otherTag.empty()) uplay::add(key + ":" + otherTag, ran);
+            if (otherName != "TempleOS") {
+                uother::Game og;
+                if (uother::fromKey(key, og)) uother::finished(og);
+                // Straight back out means it could not run here, whatever the
+                // tables above said. Say so rather than appear to do nothing.
+                if (ran < 10 && other->exitCode() != 0) {
+                    toast(TextFormat(T("%s stopped straight away. The console has its last words."), otherName.c_str()), true);
+                    consoleOpen = true;
+                }
+            }
             other.reset();
             otherFrom = 0;
         }
@@ -346,6 +358,50 @@ void App::saveLog() {
 
 // ---------------------------------------------------------------- chrome
 
+/** Beside the games list: which of the other games to show, and why not, when not. */
+static void openMoreGames(App& a) {
+    a.morePanelOpen = true;
+    a.modal = [&a]() -> bool {
+        const float w = 480, h = 416;
+        Rectangle m{kRail + 8, std::max(8.0f, ui::H() - h - 130), w, h};
+        a.modalRect = m;
+        ui::card(m);
+        ui::heading(T("More games"), m.x + 24, m.y + 18, 24);
+        utext::drawWrapped(T("Other open strategy games the launcher can fetch and start. Turn on the ones you want in the list."),
+                           {m.x + 24, m.y + 56, w - 48, 44}, 14, theme::muted);
+        struct G { uother::Game g; art::Game art; const char* line; };
+        const G rows[] = {
+            {uother::Game::Unciv, art::Game::Unciv, N_("An open-source remake of Civilization V")},
+            {uother::Game::Gd5, art::Game::GreaterDiplomacy5, N_("Grand strategy from 1800 to 2150")},
+            {uother::Game::Gd4, art::Game::GreaterDiplomacy4, N_("The finished browser game before it; plays offline")},
+        };
+        float y = m.y + 108;
+        for (auto& g : rows) {
+            art::gameCard({m.x + 24, y, 60, 60}, g.art, false, a.time);
+            utext::draw(uother::name(g.g), m.x + 98, y + 6, 17, theme::ink, utext::Semi);
+            Verdict v = uother::support(g.g);
+            if (v.ok) {
+                utext::draw(T(g.line), m.x + 98, y + 32, 13, theme::faint);
+                bool on = Settings::get().gameEnabled(uother::key(g.g));
+                const bool was = on;
+                ui::toggle({m.x + w - 84, y + 12, 60, 36}, "", &on);
+                if (on != was) {
+                    Settings::get().setGameEnabled(uother::key(g.g), on);
+                    const Shelf here = g.g == uother::Game::Unciv ? Shelf::Unciv : g.g == uother::Game::Gd5 ? Shelf::Gd5 : Shelf::Gd4;
+                    if (!on && a.shelf == here) a.shelf = Shelf::OpenDoctrines;
+                }
+            } else {
+                utext::drawWrapped(verdictText(v), {m.x + 98, y + 30, w - 122, 36}, 13, theme::danger);
+            }
+            y += 92;
+        }
+        bool keep = !ui::escapePressed();
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !CheckCollisionPointRec(ui::mouse(), m)) keep = false;
+        if (!keep) a.morePanelOpen = false;
+        return keep;
+    };
+}
+
 static void drawRail(App& a, Rectangle r) {
     DrawRectangleRec(r, Color{9, 11, 17, 235});
     DrawRectangle((int)(r.x + r.width - 1), (int)r.y, 1, (int)r.height, theme::rule);
@@ -359,33 +415,59 @@ static void drawRail(App& a, Rectangle r) {
     y += 24;
     struct G { Shelf s; art::Game g; const char* name; };
     std::vector<G> games = {{Shelf::OpenDoctrines, art::Game::OpenDoctrines, "Open Doctrines"}};
-    if (Settings::get().otherGamesUnlocked) {
-        games.push_back({Shelf::Unciv, art::Game::Unciv, "Unciv"});
-        games.push_back({Shelf::Gd5, art::Game::GreaterDiplomacy5, "Greater Diplomacy 5"});
-        games.push_back({Shelf::Gd4, art::Game::GreaterDiplomacy4, "Greater Diplomacy 4"});
-    }
+    // Turned on one by one, from the panel below. What this computer cannot run
+    // is not listed at all: the panel says why instead.
+    auto wants = [](uother::Game g) { return Settings::get().gameEnabled(uother::key(g)) && uother::support(g).ok; };
+    if (wants(uother::Game::Unciv)) games.push_back({Shelf::Unciv, art::Game::Unciv, "Unciv"});
+    if (wants(uother::Game::Gd5)) games.push_back({Shelf::Gd5, art::Game::GreaterDiplomacy5, "Greater Diplomacy 5"});
+    if (wants(uother::Game::Gd4)) games.push_back({Shelf::Gd4, art::Game::GreaterDiplomacy4, "Greater Diplomacy 4"});
     games.push_back({Shelf::TempleOS, art::Game::TempleOS, "TempleOS edition"});
+    // Rows give way before the hover button does: it is the only way to the panel.
+    const float listRoom = (r.y + r.height - 118) - y - 50;
+    const float rowStep = std::min(70.0f, std::max(48.0f, listRoom / (float)games.size()));
     for (auto& g : games) {
-        Rectangle row{r.x + 14, y, r.width - 28, 64};
+        Rectangle row{r.x + 14, y, r.width - 28, rowStep - 6};
         const bool active = a.shelf == g.s;
         if (ui::hovered(row) || active) DrawRectangleRounded(row, 0.18f, 8, active ? theme::accentA(26) : Color{255, 255, 255, 10});
-        art::gameCard({row.x + 8, row.y + 8, 48, 48}, g.g, active, a.time);
-        utext::draw(utext::ellipsize(g.name, row.width - 76, 16), row.x + 68, row.y + 13, 16, active ? theme::ink : theme::muted, utext::Semi);
+        const float cardSide = row.height - 16;
+        art::gameCard({row.x + 8, row.y + 8, cardSide, cardSide}, g.g, active, a.time);
+        const float textTop = (row.height - 38) / 2;
+        utext::draw(utext::ellipsize(g.name, row.width - 76, 16), row.x + 68, row.y + textTop, 16, active ? theme::ink : theme::muted, utext::Semi);
         const char* sub = g.s == Shelf::OpenDoctrines ? T("Grand strategy") : g.s == Shelf::TempleOS ? T("In an emulator")
                         : T("Another open game");
-        if ((g.s == Shelf::Unciv && !uother::support(uother::Game::Unciv).ok) ||
-            (g.s == Shelf::Gd5 && !uother::support(uother::Game::Gd5).ok))
-            sub = T("Not on this computer");
-        utext::draw(sub, row.x + 68, row.y + 35, 13, theme::faint);
+        utext::draw(sub, row.x + 68, row.y + textTop + 22, 13, theme::faint);
         if (ui::clicked(row)) {
             a.shelf = g.s;
             if (g.s == Shelf::OpenDoctrines && a.tab == Tab::Tools) a.tab = Tab::Play;
         }
-        y += 70;
+        y += rowStep;
     }
 
     // Account chip at the bottom.
     Rectangle chip{r.x + 14, r.y + r.height - 118, r.width - 28, 52};
+
+    // The empty end of the list hides one button. Nothing shows until the
+    // pointer is over it, so the launcher reads as Open Doctrines' own, and
+    // anybody curious finds the rest by going there.
+    {
+        Rectangle zone{r.x, y, r.width - 1, chip.y - y - 6};
+        if (zone.height > 40) {
+            const bool over = ui::hovered(zone) || a.morePanelOpen;
+            const float step = GetFrameTime() * 7;
+            a.moreGamesAlpha = over ? std::min(1.0f, a.moreGamesAlpha + step) : std::max(0.0f, a.moreGamesAlpha - step);
+            if (a.moreGamesAlpha > 0) {
+                Rectangle b{r.x + 14, y + 2, r.width - 28, 38};
+                const bool bh = ui::hovered(b);
+                const unsigned char al = (unsigned char)(a.moreGamesAlpha * 255);
+                DrawRectangleRounded(b, 0.3f, 8, Color{255, 255, 255, (unsigned char)((bh ? 20 : 10) * a.moreGamesAlpha)});
+                Color ic = bh ? theme::gold : theme::muted; ic.a = al;
+                ui::icon(Icon::Plus, b.x + 22, b.y + 19, 14, ic);
+                Color tc = bh ? theme::ink : theme::muted; tc.a = al;
+                utext::draw(T("More games"), b.x + 42, b.y + 10, 15, tc);
+                if (ui::clicked(b)) openMoreGames(a);
+            }
+        }
+    }
     const bool hov = ui::hovered(chip);
     DrawRectangleRounded(chip, 0.25f, 8, hov || a.tab == Tab::Account ? Color{255, 255, 255, 14} : BLANK);
     ui::icon(Icon::User, chip.x + 26, chip.y + 26, 22, Account::get().state() == Account::State::SignedIn ? theme::gold : theme::muted);
@@ -409,6 +491,11 @@ static void drawTopBar(App& a, Rectangle r) {
     if (a.shelf == Shelf::OpenDoctrines) {
         std::vector<TabDef> tabs(std::begin(kTabs), std::end(kTabs));
         if (uadmin::isAdmin()) tabs.push_back({Tab::Admin, "Admin", Icon::Shield});
+        // Long languages and the extra Admin tab must not run under the icons on
+        // the right: the gaps give way first.
+        float allLabels = 0;
+        for (auto& t : tabs) allLabels += utext::measure(T(t.label), 16).x;
+        const float tabGap = std::min(30.0f, std::max(10.0f, (r.width - 26 - 390 - allLabels) / (float)tabs.size()));
         for (auto& t : tabs) {
             const char* label = T(t.label);
             const float w = utext::measure(label, 16).x;
@@ -424,7 +511,7 @@ static void drawTopBar(App& a, Rectangle r) {
                 uanalytics::event("tab_view", {{"tab", tabName(t.tab)}});
                 if (t.tab == Tab::Achievements) uach::refresh(a.allDataDirs());
             }
-            x += w + 30;
+            x += w + tabGap;
         }
     } else {
         const char* title = a.shelf == Shelf::Unciv ? "Unciv" : a.shelf == Shelf::Gd5 ? "Greater Diplomacy 5"
@@ -666,12 +753,13 @@ void App::screenshotStep() {
         {Tab::Account, Shelf::OpenDoctrines, "account"},
         {Tab::Admin, Shelf::OpenDoctrines, "admin"}, {Tab::Settings, Shelf::OpenDoctrines, "settings"},
         {Tab::Tools, Shelf::OpenDoctrines, "tools"}, {Tab::Play, Shelf::TempleOS, "templeos"},
-        {Tab::Play, Shelf::Unciv, "unciv"},
+        {Tab::Play, Shelf::Unciv, "unciv"}, {Tab::Play, Shelf::Gd5, "gd5"}, {Tab::Play, Shelf::Gd4, "gd4"},
+        {Tab::Play, Shelf::OpenDoctrines, "more-games"},
     };
     static int page = -1;
     static double at = 0;
-    modal = nullptr;
-    Settings::get().otherGamesUnlocked = true;
+    if (page < 0 || std::string(pages[page].name) != "more-games") modal = nullptr;
+    Settings::get().enabledGames = {"unciv", "gd5", "gd4"};
     if (page < 0 || GetTime() - at > 2.5) {
         if (page >= 0) {
             Image im = LoadImageFromScreen();
@@ -682,6 +770,7 @@ void App::screenshotStep() {
         if (page >= (int)(sizeof pages / sizeof pages[0])) { wantsQuit = true; return; }
         tab = pages[page].t;
         shelf = pages[page].s;
+        if (std::string(pages[page].name) == "more-games") openMoreGames(*this);
         at = GetTime();
     }
 }

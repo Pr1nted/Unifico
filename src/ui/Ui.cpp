@@ -237,6 +237,10 @@ void icon(Icon i, float cx, float cy, float s, Color c) {
                 }
             break;
         }
+        case Icon::Plus:
+            DrawLineEx({cx - h * 0.65f, cy}, {cx + h * 0.65f, cy}, t * 1.3f, c);
+            DrawLineEx({cx, cy - h * 0.65f}, {cx, cy + h * 0.65f}, t * 1.3f, c);
+            break;
         case Icon::Shield: {
             const Vector2 p[] = {{cx - h * 0.68f, cy - h * 0.72f}, {cx, cy - h * 0.9f}, {cx + h * 0.68f, cy - h * 0.72f},
                                  {cx + h * 0.68f, cy - h * 0.05f}, {cx + h * 0.45f, cy + h * 0.5f}, {cx, cy + h * 0.88f},

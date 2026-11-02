@@ -37,16 +37,32 @@ system Open Doctrines ships on:
 | **TempleOS edition** | One Play button. It checks that QEMU is installed and starts, fetches the TempleOS live CD and the game's TempleOS release, puts the game on a small FAT32 disk, boots QEMU and types its way into the game, watching the screen to know when each prompt is ready. Every step is also a button, for when the automatic start gets stuck. |
 | **News** | The announcement board the game's main menu shows, from the same service. |
 
-### The hidden shelf
+### Other games
 
-Settings → About → click the version seven times. Unciv, Greater Diplomacy 5
-and Greater Diplomacy 4 then appear in the games list:
+Hover the empty end of the games list and a **More games** button appears. Each
+game is turned on separately, and one that cannot run on this computer says why
+instead of offering a switch. Open Doctrines runs on systems these do not.
 
-- **Unciv**: official release builds, MPL-2.0.
-- **Greater Diplomacy 5**: runs from its GPL-3.0 source in its own Python environment.
-- **Greater Diplomacy 4**: a browser game on itch.io, so the launcher opens its page there.
-
+Each is managed like Open Doctrines: every version listed with its notes, several
+kept side by side, one chosen to play, each removable, saves shared between them.
 Nothing from any of them is bundled.
+
+| | Versions come from | Runs as | Where it does not run |
+|---|---|---|---|
+| **Unciv** (MPL-2.0) | its GitHub releases, checked against their SHA-256 | its own Java build on Windows and Linux x64; the `.jar` on a Java you install elsewhere | BSDs, 32-bit, RISC-V |
+| **Greater Diplomacy 5** (GPL-3.0) | its itch.io devlog. itch keeps only the newest build, for Windows and macOS; older versions come from the commit that set `version.txt` | the itch build, or source in a Python environment shared by versions with the same requirements | BSDs, 32-bit, RISC-V. Linux has no build and no support from its author: it runs from source, and the page says so |
+| **Greater Diplomacy 4** | its author's two public documents, which index every version on Google Drive | one HTML file, offline. In a window of its own with a Chromium browser, otherwise in the default browser | nowhere |
+
+GD5 keeps player data inside its program folder, so the launcher moves it into the
+chosen version at launch and back out at exit, recording what it did so a crash
+loses nothing (`uother::carryIn`, `carryOut`).
+
+```bash
+Unifico --game-install gd5 v45     # install without a window; newest if no version is given
+Unifico --game-run gd5 30          # start what is selected, and report whether it lasted
+```
+
+Set `UNIFICO_HOME` to try this in a throwaway home.
 
 ## Achievements
 

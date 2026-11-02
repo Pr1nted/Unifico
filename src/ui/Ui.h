@@ -35,7 +35,7 @@ inline const Color ok{94, 170, 110, 255};
 }  // namespace theme
 
 enum class Icon { Play, Box, Globe, Puzzle, Trophy, Server, User, Gear, Tools, Terminal, News,
-                  Folder, Trash, Download, Link, Stop, Check, Cross, Map, Cpu, Lock, Star, Bug, Heart, Shield };
+                  Folder, Trash, Download, Link, Stop, Check, Cross, Map, Cpu, Lock, Star, Bug, Heart, Shield, Plus };
 
 namespace ui {
 void beginFrame();

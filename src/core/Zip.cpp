@@ -14,6 +14,20 @@ namespace fs = std::filesystem;
 
 namespace uzip {
 namespace {
+/**
+ * What a Mac leaves in a zip: resource forks as __MACOSX/ or as "._name" right
+ * beside each file, and .DS_Store. Never wanted, and not harmless: a game that
+ * lists a folder of images then tries to load "._flag.png" as one, and dies.
+ */
+bool junk(const std::string& name) {
+    if (name.rfind("__MACOSX/", 0) == 0) return true;
+    const size_t slash = name.find_last_of('/', name.size() >= 2 ? name.size() - 2 : 0);
+    const std::string base = slash == std::string::npos ? name : name.substr(slash + 1);
+    return base.rfind("._", 0) == 0 || base == ".DS_Store";
+}
+}  // namespace
+
+namespace {
 bool safe(const std::string& name) {
     if (name.empty() || name[0] == '/' || name[0] == '\\') return false;
     if (name.size() > 1 && name[1] == ':') return false;
@@ -34,7 +48,7 @@ bool extract(const std::string& zip, const std::string& dest, bool stripSingleRo
         mz_zip_archive_file_stat st{};
         mz_zip_reader_file_stat(&a, i, &st);
         std::string name = st.m_filename;
-        if (name.rfind("__MACOSX/", 0) == 0) continue;
+        if (junk(name)) continue;
         const size_t slash = name.find('/');
         std::string top = slash == std::string::npos ? std::string() : name.substr(0, slash + 1);
         if (top.empty()) single = false;
@@ -50,7 +64,7 @@ bool extract(const std::string& zip, const std::string& dest, bool stripSingleRo
         mz_zip_archive_file_stat st{};
         if (!mz_zip_reader_file_stat(&a, i, &st)) continue;
         std::string name = st.m_filename;
-        if (name.rfind("__MACOSX/", 0) == 0) continue;
+        if (junk(name)) continue;
         if (!root.empty()) name = name.substr(root.size());
         if (name.empty()) continue;
         if (!safe(name)) { ++refused; continue; }

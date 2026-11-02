@@ -11,12 +11,14 @@
 #include "od/Support.h"
 #include "core/Paths.h"
 #include "update/SelfUpdate.h"
+#include "tools/OtherGames.h"
 #include "tools/TempleOS.h"
 
 #include "miniz.h"
 #include "miniz_zip.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <vector>
@@ -27,6 +29,18 @@ static void ok(bool c, const char* what) { ++g_n; if (!c) { ++g_fail; std::fprin
 static void spit(const fs::path& p, const std::string& s) { fs::create_directories(p.parent_path()); std::ofstream(p, std::ios::binary) << s; }
 
 int main(int argc, char** argv) {
+    // Before anything asks where the launcher's home is: tests create and delete
+    // game folders, and must never touch a real install's.
+    {
+        const std::string h = (fs::temp_directory_path() / "unifico-test-home").string();
+        std::error_code hec;
+        fs::remove_all(h, hec);
+#if defined(_WIN32)
+        _putenv_s("UNIFICO_HOME", h.c_str());
+#else
+        setenv("UNIFICO_HOME", h.c_str(), 1);
+#endif
+    }
     const fs::path root = argc > 1 ? argv[1] : ".";
     // versions
     ok(ureleases::compareVersions("1.2.2a", "1.2.10a") < 0, "1.2.2a < 1.2.10a");
@@ -213,6 +227,96 @@ int main(int argc, char** argv) {
         }
         ok(found, "a multi-cluster file reads back intact");
         ok(mangled && lfn, "long names get a ~1 short name and long-name entries");
+    }
+    {
+        // Other games: who can run what. A machine that runs Open Doctrines may not run these.
+        using namespace uother;
+        ok(supportFor(Game::Unciv, "macos-arm64").ok && supportFor(Game::Unciv, "windows-x64").ok && supportFor(Game::Unciv, "linux-x64").ok, "Unciv where it ships");
+        for (const char* t : {"freebsd-x64", "openbsd-x64", "linux-armv7", "linux-riscv64", "linux-x86", "windows-x86"})
+            ok(!supportFor(Game::Unciv, t).ok, "Unciv refused where it has no build");
+        ok(supportFor(Game::Gd5, "macos-x64").ok && supportFor(Game::Gd5, "windows-arm64").ok, "GD5 where it ships");
+        ok(supportFor(Game::Gd5, "linux-x64").ok, "GD5 source allowed on Linux x64");
+        for (const char* t : {"freebsd-x64", "openbsd-x64", "linux-armv7", "linux-riscv64", "linux-x86", "windows-x86"})
+            ok(!supportFor(Game::Gd5, t).ok, "GD5 refused where it has no build");
+        for (const char* t : {"freebsd-x64", "linux-riscv64", "windows-x86"}) ok(supportFor(Game::Gd4, t).ok, "GD4 is a web page");
+
+        // GD5's release cycle, from the real devlog and the real page.
+        std::string rss, html;
+        ufs::readFile((root / "tests/data/gd5-devlog.rss").string(), rss);
+        ufs::readFile((root / "tests/data/gd5-uploads.html").string(), html);
+        auto list = parseDevlog(rss);
+        ok(list.size() >= 40 && list[0].tag == "v46" && list[0].date == "2026-10-23", "devlog gives versions and dates");
+        ok(list[0].notes.find("range of units") != std::string::npos && list[0].notes.find("<") == std::string::npos, "notes as plain text");
+        ok(list[0].origin.empty(), "a version nothing can fetch stays unfetchable");
+        auto ups = parseUploads(html);
+        ok(ups.size() == 2 && ups[0].platform == "windows" && ups[1].platform == "macos" && ups[1].version == "v46", "itch uploads read");
+        ok(ups.size() == 2 && ups[1].size == 128000000 && ups[1].name == "GD5 MACOS v46.zip", "itch sizes and names read");
+        applyGd5Sources(list, R"([{"sha":"aaa","commit":{"message":"v46"}},{"sha":"bbb","commit":{"message":"v45\n\nmore"}},{"sha":"ccc","commit":{"message":"typo"}}])");
+        ok(list[0].origin == "source" && list[1].origin == "source" && list[1].url.find("/zip/bbb") != std::string::npos, "older versions come from their commit");
+        ok(list[2].origin.empty(), "no commit, no download");
+        auto mac = list; applyGd5Builds(mac, ups, "macos-arm64");
+        ok(mac[0].origin == "itch" && mac[0].upload == ups[1].id && mac[1].origin == "source", "newest is the itch build on macOS");
+        auto lin = list; applyGd5Builds(lin, ups, "linux-x64");
+        ok(lin[0].origin == "source", "Linux has no itch build, so it stays source");
+
+        auto un = parseUncivReleases(R"([{"tag_name":"4.22.16","published_at":"2026-10-31T18:52:27Z","body":"notes","assets":[{"name":"Unciv.jar","size":5,"browser_download_url":"u","digest":"sha256:ab"}]},
+            {"tag_name":"4.22.14-patch1","assets":[{"name":"Other.zip"}]}])", "Unciv.jar");
+        ok(un.size() == 2 && un[0].origin == "github" && un[0].sha256 == "ab" && un[0].date == "2026-10-31", "Unciv release read");
+        ok(un[1].channel == "patch" && un[1].origin.empty(), "a release without this computer's asset cannot be installed");
+
+        // A Mac's zip leaves no droppings behind: a game listing a folder of
+        // images would try to load "._flag.png", which is how GD5 v46 died.
+        {
+            mz_zip_archive z{};
+            const std::string zp = (tmp / "mac.zip").string();
+            mz_zip_writer_init_file(&z, zp.c_str(), 0);
+            for (const char* n : {"main.app/flag.png", "main.app/._flag.png", "__MACOSX/main.app/._x", "main.app/.DS_Store", "README.txt", "._README.txt"})
+                mz_zip_writer_add_mem(&z, n, "x", 1, MZ_DEFAULT_COMPRESSION);
+            mz_zip_writer_finalize_archive(&z);
+            mz_zip_writer_end(&z);
+            const std::string zd = (tmp / "mac").string();
+            std::string ze;
+            ok(uzip::extract(zp, zd, true, nullptr, &ze), "mac zip extracts");
+            ok(ufs::exists(zd + "/main.app/flag.png") && ufs::exists(zd + "/README.txt"), "real files kept");
+            ok(!ufs::exists(zd + "/main.app/._flag.png") && !ufs::exists(zd + "/._README.txt") && !ufs::exists(zd + "/main.app/.DS_Store") && !ufs::exists(zd + "/__MACOSX"), "resource forks dropped");
+        }
+
+        // GD4's archive: the author's two documents, as they really are.
+        std::string d4, n4;
+        ufs::readFile((root / "tests/data/gd4-html.html").string(), d4);
+        ufs::readFile((root / "tests/data/gd4-sb3.html").string(), n4);
+        auto g4 = parseGd4Archive(d4, n4);
+        ok(g4.size() >= 100 && g4[0].tag == "4.16.6" && g4.back().tag == "4.0.0", "GD4: every archived version, newest first");
+        ok(g4[0].origin == "drive" && g4[0].url.find("1OLB5fu6VakJHrsqiAazVHv4JVI21DaMN") != std::string::npos, "GD4: the HTML build, not the SB3");
+        ok(g4[0].notes.find("April 2026 Tournament") != std::string::npos && g4[0].notes.find("drive.google") == std::string::npos, "GD4: notes from the other document");
+        ok(g4[0].notes.find("4.16.5") == std::string::npos, "GD4: notes stop at the next version");
+        ok(g4.back().channel == "release" && g4[0].channel == "patch", "GD4: x.y.0 is a release");
+        ok(fileUrl("/a b/c.html") == "file:///a%20b/c.html" && fileUrl("C:\\x y\\c.html") == "file:///C:/x%20y/c.html", "file URLs survive spaces");
+
+        // Saves move between versions and never get lost, even over a crash.
+        const fs::path home = tmp / "carry";
+        const std::string gd = dir(Game::Gd5);
+        ok(gd.find("unifico-test-home") != std::string::npos, "this test runs in its own home");
+        if (gd.find("unifico-test-home") == std::string::npos) return 1;
+        fs::remove_all(gd);
+        const std::string v1 = gd + "/versions/v1", v2 = gd + "/versions/v2";
+        fs::create_directories(v1 + "/data/json"); fs::create_directories(v2 + "/saves");
+        ufs::writeFileAtomic(v1 + "/main.py", ""); ufs::writeFileAtomic(v2 + "/main.py", "");
+        ufs::writeFileAtomic(v2 + "/saves/shipped-default", "x");
+        fs::create_directories(dataDir(Game::Gd5) + "/saves");
+        ufs::writeFileAtomic(dataDir(Game::Gd5) + "/saves/world", "mine");
+        carryIn(Game::Gd5, "v1", 0);
+        ok(ufs::exists(v1 + "/saves/world") && !ufs::exists(dataDir(Game::Gd5) + "/saves/world"), "saves move into the version that runs");
+        ufs::writeFileAtomic(v1 + "/saves/world2", "new");
+        ufs::writeFileAtomic(v1 + "/data/json/settings_config.json", "{}");
+        // No clean exit: the next start goes straight into another version.
+        carryIn(Game::Gd5, "v2", 0);
+        ok(ufs::exists(v2 + "/saves/world") && ufs::exists(v2 + "/saves/world2") && ufs::exists(v2 + "/data/json/settings_config.json"), "a crash loses nothing: the next version gets it all");
+        ok(!ufs::exists(v1 + "/saves/world") && !ufs::exists(v2 + "/saves/shipped-default"), "only one copy, and a build's empty default gives way");
+        std::string err;
+        ok(uninstall(Game::Gd5, "v2", &err), "a version can be removed");
+        ok(ufs::exists(dataDir(Game::Gd5) + "/saves/world2") && !ufs::exists(v2), "removing the version that held the saves keeps them");
+        fs::remove_all(gd);
     }
     ok(ufs::safeName("CON") == "_CON" && ufs::safeName("a/b:c") == "a_b_c", "safe names");
     ok(uupdate::stagingFor("/Applications/Unifico.app") == "/Applications/Unifico.app.new", "staging beside");

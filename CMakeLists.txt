@@ -340,7 +340,7 @@ add_executable(UnificoTest EXCLUDE_FROM_ALL
     src/core/Paths.cpp src/core/Log.cpp src/core/Jobs.cpp
     src/od/GrantVerify.cpp src/od/Worlds.cpp src/od/GameConfig.cpp src/od/Releases.cpp
     src/od/Support.cpp src/update/SelfUpdate.cpp src/core/Http.cpp src/core/Process.cpp src/core/Settings.cpp
-    src/tools/TempleOS.cpp
+    src/tools/TempleOS.cpp src/tools/OtherGames.cpp src/od/Installs.cpp
     third_party/miniz/miniz.c third_party/miniz/miniz_tdef.c
     third_party/miniz/miniz_tinfl.c third_party/miniz/miniz_zip.c)
 target_include_directories(UnificoTest PRIVATE src third_party third_party/miniz

@@ -1,4 +1,6 @@
 #include "core/Settings.h"
+
+#include <algorithm>
 #include "core/Paths.h"
 
 Settings& Settings::get() {
@@ -15,7 +17,12 @@ void Settings::load() {
     keepLogs = ujson::flag(j, "keepLogs", true);
     selectedVersion = ujson::str(j, "selectedVersion");
     showPrereleases = ujson::flag(j, "showPrereleases", true);
-    otherGamesUnlocked = ujson::flag(j, "otherGamesUnlocked", false);
+    enabledGames.clear();
+    if (j.contains("enabledGames") && j["enabledGames"].is_array()) {
+        for (auto& g : j["enabledGames"]) if (g.is_string()) enabledGames.push_back(g.get<std::string>());
+    } else if (ujson::flag(j, "otherGamesUnlocked", false)) {
+        enabledGames = {"unciv", "gd5", "gd4"};   // the old all-or-nothing switch
+    }
     autoUpdateLauncher = ujson::flag(j, "autoUpdateLauncher", true);
     analyticsConsent = ujson::str(j, "analyticsConsent");
     analyticsClientId = ujson::str(j, "analyticsClientId");
@@ -49,7 +56,8 @@ void Settings::save() const {
     j["keepLogs"] = keepLogs;
     j["selectedVersion"] = selectedVersion;
     j["showPrereleases"] = showPrereleases;
-    j["otherGamesUnlocked"] = otherGamesUnlocked;
+    j["enabledGames"] = enabledGames;
+    j.erase("otherGamesUnlocked");
     j["autoUpdateLauncher"] = autoUpdateLauncher;
     j["analyticsConsent"] = analyticsConsent;
     if (analyticsConsent == "yes") j["analyticsClientId"] = analyticsClientId;
@@ -63,4 +71,14 @@ void Settings::save() const {
     for (auto& [tag, lo] : launch)
         j["launch"][tag] = {{"args", lo.args}, {"env", lo.env}, {"memoryLimitMB", lo.memoryLimitMB}, {"console", lo.console}};
     ujson::save(upaths::home() + "/settings.json", j);
+}
+
+bool Settings::gameEnabled(const std::string& key) const {
+    return std::find(enabledGames.begin(), enabledGames.end(), key) != enabledGames.end();
+}
+
+void Settings::setGameEnabled(const std::string& key, bool on) {
+    enabledGames.erase(std::remove(enabledGames.begin(), enabledGames.end(), key), enabledGames.end());
+    if (on) enabledGames.push_back(key);
+    save();
 }
