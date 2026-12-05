@@ -23,6 +23,7 @@ const char* catLabel(const char* c) {
     if (!std::strcmp(c, "science")) return T("Science");
     if (!std::strcmp(c, "society")) return T("Society");
     if (!std::strcmp(c, "navy")) return T("Navy");
+    if (!std::strcmp(c, "air")) return T("Air Power");
     if (!std::strcmp(c, "social")) return T("Multiplayer");
     if (!std::strcmp(c, "creator")) return T("Creator");
     return c;
