@@ -56,7 +56,7 @@ set(UNIFICO_SELF_REPO "Pr1nted/Unifico" CACHE STRING "Where launcher releases ar
 # payload); the same application the game uses, so one entry on a profile.
 set(UNIFICO_DISCORD_APP_ID "1547303703370014830" CACHE STRING "Discord application id (empty = no presence)")
 option(UNIFICO_WITH_DRAGOMAN "Build the map translator (fetches open-dragoman)" ON)
-set(UNIFICO_DRAGOMAN_REF "v0.5.2" CACHE STRING "open-dragoman tag to build against")
+set(UNIFICO_DRAGOMAN_REF "v0.6.0" CACHE STRING "open-dragoman tag to build against")
 
 configure_file(src/BuildInfo.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/BuildInfo.h" @ONLY)
 configure_file(src/gen/AccountIssuer.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/AccountIssuer.h" @ONLY)

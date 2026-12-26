@@ -352,8 +352,10 @@ Verdict supportFor(Game g, const std::string& t) {
         // Linux on x64/arm64 only, and nobody tests it on 32-bit or RISC-V;
         // the Windows and Linux x64 zips bundle Java. Open Doctrines builds
         // for all of those: this game does not.
-        const std::string os = upaths::osName();
-        if (os == "freebsd" || os == "openbsd" || os == "netbsd" || os == "illumos" || t == "linux-armv7" || t == "linux-riscv64" ||
+        // By the platform tag it is asked about, not the machine it runs on,
+        // so the answer for another platform's page is that platform's.
+        if (t.rfind("freebsd", 0) == 0 || t.rfind("openbsd", 0) == 0 || t.rfind("netbsd", 0) == 0 ||
+            t.rfind("illumos", 0) == 0 || t == "linux-armv7" || t == "linux-riscv64" ||
             t == "linux-x86" || t == "windows-x86") {
             v.ok = false;
             v.why = N_("Unciv has no desktop build for %s.");
