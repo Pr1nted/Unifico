@@ -1,4 +1,5 @@
 #include "App.h"
+#include "rlgl.h"
 #include "BuildInfo.h"
 #include "core/FileDialog.h"
 #include "core/Fs.h"
@@ -676,9 +677,16 @@ void App::frame() {
     SetMouseCursor(MOUSE_CURSOR_DEFAULT);
     BeginDrawing();
     ClearBackground(theme::ground);
-    Camera2D cam{};
-    cam.zoom = ui::scale();
-    BeginMode2D(cam);
+    // The interface zoom goes ON TOP of the matrix BeginDrawing loaded, never
+    // in place of it. On Windows and Linux with FLAG_WINDOW_HIGHDPI, raylib
+    // draws into a framebuffer at the display's scale (1.5x on a 150% laptop)
+    // and maps logical units onto it with that matrix; BeginMode2D loads
+    // identity first and threw it away, so the whole launcher was drawn at
+    // 1/1.5 size in one corner while the mouse, in logical units, still hit
+    // where the buttons should have been. macOS never needed the matrix, which
+    // is why it only showed on a Windows laptop.
+    rlDrawRenderBatchActive();
+    rlScalef(ui::scale(), ui::scale(), 1.0f);
     ui::beginFrame();
     // --screenshots must not be steered by whoever's mouse is over the window.
     ui::setInput(!modal && shotDir.empty());
@@ -738,7 +746,6 @@ void App::frame() {
         ui::deferredOverlays();
     }
     drawToasts(*this);
-    EndMode2D();
     EndDrawing();
     if (!shotDir.empty()) screenshotStep();
 }

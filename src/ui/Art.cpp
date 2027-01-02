@@ -1,6 +1,7 @@
 #include "ui/Art.h"
 #include "ui/Ui.h"
 #include "core/Assets.h"
+#include "rlgl.h"
 
 #include <algorithm>
 #include <cmath>
@@ -96,6 +97,10 @@ void buildContours(int w, int h) {
     for (int x = 0; x < w; x += 120) DrawLine(x, 0, x, h, Color{154, 160, 174, 10});
     for (int y = 0; y < h; y += 120) DrawLine(0, y, w, y, Color{154, 160, 174, 10});
     EndTextureMode();
+    // Built mid-frame: EndTextureMode reloads the bare screen matrix (raylib's
+    // DPI scale alone), so the interface zoom App::frame multiplied onto it
+    // goes back on for the rest of the frame.
+    rlScalef(ui::scale(), ui::scale(), 1.0f);
     SetTextureFilter(g_contours.texture, TEXTURE_FILTER_BILINEAR);
 }
 
